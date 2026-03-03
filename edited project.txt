@@ -1,0 +1,666 @@
+JMP main
+JMP isr
+
+; STRINGS
+s: 	DB "Welcome to the"
+	DB 0
+s1: DB "Guessing Game!"
+	DB 0
+s2: DB "game is played by pressing 1 or 2 on keyboard "
+	DB 0
+s3: DB "press any key      to start"
+	DB 0  
+
+; STRING COLOR
+color: DB 0
+
+; NEW CHARACTERS
+mushroom:
+DB "\x00\x00\x0F\xE0\x1F\xB0\x3F\x18\x67\x0C\x47\x0C\x47\xFC\x7F\xFC"
+DB "\x3F\xF8\x1F\xF0\x04\x40\x04\x40\x04\x40\x07\xC0\x00\x00\x00\x00"
+
+butterfly:
+DB "\x00\x00\x02\x20\x39\x4E\x6C\x9B\x46\xB1\x43\xE1\x61\xC3\x38\x8E"
+DB "\x0C\x98\x0F\xF8\x18\x8C\x11\xC4\x11\xC4\x1B\xEC\x0E\xB8\x00\x00"
+
+snowflake:
+DB "\x03\xC0\x21\x84\x51\x8A\x39\x9C\x0D\xB0\x07\xE0\x83\xC1\xFF\xFF"
+DB "\xFF\xFF\x83\xC1\x07\xE0\x0D\xB0\x39\x9C\x51\x8A\x21\x84\x03\xC0"
+
+tree:
+DB "\x00\x00\x01\x00\x03\x80\x07\xC0\x0F\xE0\x03\x80\x07\xC0\x0F\xE0"
+DB "\x1F\xF0\x3F\xF8\x0F\xE0\x1F\xF0\x3F\xF8\x7F\xFC\xFF\xFE\x03\x80"
+
+flower:
+DB "\x03\x80\x07\xC0\x0F\x70\x0F\x70\x0E\xE0\x7E\xFC\xFA\xBE\xFC\x7F"
+DB "\xE1\x0F\xFC\x7F\xFA\xBE\x7E\xFC\x0E\xE0\x0F\x70\x0F\x70\x07\xC0"
+
+sun:
+DB "\x00\x80\x01\xC0\x18\x0C\x13\xE4\x07\xF0\x0F\xF8\x2F\xFA\x6F\xFB"
+DB "\x2F\xFA\x0F\xF8\x07\xF0\x13\xE4\x18\x0C\x01\xC0\x00\x80\x00\x00"
+
+; TEXT DISPLAY STRIGS
+t: 	DB "1 MUSHROOMS" 
+	DB 0                
+
+t1: DB "2 BUTTERFLYS"    
+	DB 0 
+    
+t2: DB "1 SNOWFLAKES" 
+	DB 0                
+
+t3: DB "2 TREES"    
+	DB 0
+
+t4: DB "1 FLOWERS" 
+	DB 0                
+
+t5: DB "2 SUNS"    
+	DB 0
+
+; STORE OBJECT COUNT 
+mushcount: DW 0
+butcount: DW 0
+
+snowcount: DW 0
+treecount: DW 0
+
+flowcount: DW 0
+suncount: DW 0
+
+; STORE RESULT
+result1: DB 0
+result2: DB 0
+result3: DB 0
+
+; TOTAL SCORE
+score: DW 0
+
+gamestate: DB 0
+
+; INTERRUPTS
+isr:
+	PUSH A           ; we use registers A and B save the value
+    PUSH B
+
+wait:
+    IN 5             ; read KBDSTATUS, see if key is down
+    CMP A, 0         ; wait until we get keydown
+    JE wait
+	
+    CALL first_scroll
+
+    IN 5            ; KBDSTATUS
+    AND A, 1        ; mask last bit 
+    MOV B, A        ; save keydown value in B
+    IN 6            ; in A the ASCII of the pressed key
+    CMP B, 1        ; check the masked bit is keydown?
+    JE keydown      ; key down continue
+keydown:
+    CALL checklvl1
+    JMP irq1_done
+
+irq1_done:
+    ; Check if we need to move to the next level
+    MOVB AL, [gamestate]
+    CMPB AL, 0
+    JE irq2_done         ; if gamestate = 0, skip
+
+	CALL second_scroll
+
+    IN 5            ; KBDSTATUS
+    AND A, 1        ; mask last bit 
+    MOV B, A        ; save keydown value in B
+    IN 6            ; in A the ASCII of the pressed key
+    CMP B, 1        ; check the masked bit is keydown?
+    JE keydownn      ; key down continue
+keydownn:
+	CALL checklvl2
+    JMP irq2_done
+
+irq2_done:
+    POP A
+    POP B
+    IRET
+    
+; LEVEL SCROLLING 
+first_scroll:
+    ; SCROLL horizontally after initial keypress
+    MOV A, 0xA302    ; activate horizontal scroll address
+    OUT 8
+    MOV A, 255       ; we scroll for 255px to get to the next 'screen'
+    OUT 9
+    
+    MOV A, 0xA300    ; activate the background color address
+    OUT 8
+    MOV A, 255       ; set white background color after the keypress
+    OUT 9
+    
+    ; Print the answer options in the text display
+    ; 1
+    MOV A, t
+    MOV D, display1
+    CALL print
+	; 2
+    MOV A, t1
+    MOV D, display2
+    CALL print
+    
+    RET
+
+second_scroll:
+	; SCROLL to third screen
+    MOV A, 0xA302
+    OUT 8
+    MOV A, 512
+    OUT 9
+
+    ; Clear text display
+    CALL clear_text_display
+
+    ; Show new answer options
+    MOV A, t2
+    MOV D, display1
+    CALL print
+
+    MOV A, t3
+    MOV D, display2
+    CALL print
+    
+    CALL compare1
+    
+    RET
+
+    
+;CHECK USER INPUT
+checklvl1:
+	CMP A, 0x31     ; Key '1'
+    JE check_mush
+    CMP A, 0x32     ; Key '2'
+    JE check_but
+    JMP end    ; Ignore any other key
+
+    ; Check which object is more shown on screen stored as result1
+    check_mush:
+        MOVB AL, [result1]   ; Load result (either 0x31 or 0x32)
+        CMPB AL, 0x31        ; Was the correct answer '1' (mushroom)?
+        JE show_true         ; Show T for true
+        JMP show_false       ; Else show F for false
+
+    check_but:
+        MOVB AL, [result1]   ; Load result (either 0x31 or 0x32)
+        CMPB AL, 0x32        ; Was the correct answer '2' (butterfly)?
+        JE show_true         ; Show T for true
+        JMP show_false       ; Else show F for false
+
+    show_true:
+        MOVB [0x101F], 'T'   ; Show 'T' at text display
+
+        MOV A, [score]
+        INC A
+        MOV [score], A
+
+        MOVB [gamestate], 1  ; request transition to next level
+        JMP end
+
+    show_false:
+        MOVB [0x101F], 'F'   ; Show 'F' at text display
+        MOVB [gamestate], 1  ; request transition to next level
+    end:
+        RET
+
+
+checklvl2:
+	CMP A, 0x31     ; Key '1'
+    JE check_snow
+    CMP A, 0x32     ; Key '2'
+    JE check_tree
+    JMP terminate   ; Ignore any other key
+
+    ; Check which object is more shown on screen stored as result1
+    check_snow:
+        MOVB AL, [result2]   ; Load result (either 0x31 or 0x32)
+        CMPB AL, 0x31        ; Was the correct answer '1' (mushroom)?
+        JE show_true1         ; Show T for true
+        JMP show_false1       ; Else show F for false
+
+    check_tree:
+        MOVB AL, [result2]   ; Load result (either 0x31 or 0x32)
+        CMPB AL, 0x32        ; Was the correct answer '2' (butterfly)?
+        JE show_true1         ; Show T for true
+        JMP show_false1       ; Else show F for false
+
+    show_true1:
+        MOVB [0x101F], 'T'   ; Show 'T' at text display
+
+        MOV A, [score]
+        INC A
+        MOV [score], A
+
+        MOVB [gamestate], 2
+        JMP terminate
+
+    show_false1:
+        MOVB [0x101F], 'F'   ; Show 'F' at text display
+        MOVB [gamestate], 2
+terminate:
+	RET
+
+
+
+; Clear the text display
+clear_text_display:
+    MOV D, 0x1000      ; start of text display
+    MOV B, 32          ; 16 chars * 2 lines
+clear_loop:
+    MOVB [D], 0x20     ; write space character
+    INC D
+    DEC B
+    JNZ clear_loop
+    RET
+
+
+; Welcome screen text
+fun:
+  MOV A, D          ; Activate screen cell
+  OUT 8             ; Set the address VIDADDR 
+  MOVB AH, [C]      ; Set current character form string
+  CMPB AH, 0   
+  JE break          ; if 0 we are done with printing the string
+  MOVB AL, [color]  ; Set color to passed color in main
+  OUT 9             ; Display character VIDDATA
+  INC C             ; get next character address
+  ADD D, 2          ; get next screen cell
+  MOV B, D          ; store address in B
+  ; this is so that the text is printed on one screen
+  ; column number should not exceed 31
+  AND B, 0x00FF     ; Mask out column bytes
+  CMP B, 32         ; Check if past 16th column
+  JB fun            ; If not, continue in same line
+  ADD D, 224        ; else skip rest of the line (1 row = 256 bytes)
+  JMP fun           ; Repeat the next char
+break:
+  RET
+  
+
+; SET CHARACTERS WITH NEW SHAPES
+setchar:
+    MOV D, 0x8820     ; address in VRAM for ASCII 65 or A
+    ; 0x8000 + 65 * 32 = 0x8000 + 0x0820 = 0x8820 calculate the addres of A
+    MOV C, mushroom   ; Pointer to mushroom shape
+    MOV B, 16         ; counter 16 rows in one character
+mushroom_loop:
+    CMP B, 0          ; if we draw all rows done
+    JE mushroom_done
+    MOV A, D          ; get the char A address
+    OUT 8             ; Set character address in VIDADDR
+    MOV A, [C]        ; set mushroom 2 bytes 
+    OUT 9             ; Write row
+    ADD C, 2          ; get next row from mashroom 
+    ADD D, 2          ; get next row of original character
+    DEC B             ; decrement the row counter
+    JMP mushroom_loop ; loop until termination condition
+mushroom_done:
+    RET
+
+; ASCII 66 ('B') to a custom shape (butterfly)
+setchar1:
+    MOV D, 0x8840     ; address in VRAM for ASCII 66
+    MOV C, butterfly  ; Pointer to mushroom shape
+    MOV B, 16         ; Number of rows
+butterfly_loop:
+    CMP B, 0
+    JE butterfly_done
+    MOV A, D
+    OUT 8             ; Set VRAM destination
+    MOV A, [C]
+    OUT 9             ; Write row
+    ADD C, 2
+    ADD D, 2
+    DEC B
+    JMP butterfly_loop
+butterfly_done:
+    RET
+    
+; ASCII 67 ('C') to a custom shape (snowflake)
+setchar2:
+    MOV D, 0x8860     ; address in VRAM for ASCII 66
+    MOV C, snowflake  ; Pointer to snowflake shape
+    MOV B, 16         ; Number of rows
+snowflake_loop:
+    CMP B, 0
+    JE snowflake_done
+    MOV A, D
+    OUT 8             ; Set VRAM destination
+    MOV A, [C]
+    OUT 9             ; Write row
+    ADD C, 2
+    ADD D, 2
+    DEC B
+    JMP snowflake_loop
+snowflake_done:
+    RET
+
+; ASCII 68 ('D') to a custom shape (tree)
+setchar3:
+    MOV D, 0x8880     ; address in VRAM for ASCII 66
+    MOV C, tree       ; Pointer to snowflake shape
+    MOV B, 16         ; Number of rows
+tree_loop:
+    CMP B, 0
+    JE tree_done
+    MOV A, D
+    OUT 8             ; Set VRAM destination
+    MOV A, [C]
+    OUT 9             ; Write row
+    ADD C, 2
+    ADD D, 2
+    DEC B
+    JMP tree_loop
+tree_done:
+    RET
+    
+; ASCII 69 ('E') to a custom shape (flower)
+setchar4:
+    MOV D, 0x88A0     ; address in VRAM for ASCII 66
+    MOV C, flower       ; Pointer to snowflake shape
+    MOV B, 16         ; Number of rows
+flower_loop:
+    CMP B, 0
+    JE flower_done
+    MOV A, D
+    OUT 8             ; Set VRAM destination
+    MOV A, [C]
+    OUT 9             ; Write row
+    ADD C, 2
+    ADD D, 2
+    DEC B
+    JMP flower_loop
+flower_done:
+    RET
+    
+; ASCII 70 ('F') to a custom shape (sun)
+setchar5:
+    MOV D, 0x88C0     ; address in VRAM for ASCII 66
+    MOV C, sun       ; Pointer to snowflake shape
+    MOV B, 16         ; Number of rows
+sun_loop:
+    CMP B, 0
+    JE sun_done
+    MOV A, D
+    OUT 8             ; Set VRAM destination
+    MOV A, [C]
+    OUT 9             ; Write row
+    ADD C, 2
+    ADD D, 2
+    DEC B
+    JMP sun_loop
+sun_done:
+    RET
+
+; DISPLAY OBJECT ON SCREEN
+mush:
+	IN 10              ; get random number
+    AND A, 0x007F      ; limit number to 0–127 full screen 256/2 = 128 chars max for one object
+    MOV C, A           ; store number of mushrooms in C 
+    MOV [mushcount], C ; store number for result 
+mloop:
+    IN 10              ; get random number
+    AND A, 0x0F1E      ; mask to get random position
+    ; 0x0F1E = 00001111 00011110
+    ; Row number should not exceed 15
+    ; Column number should not exceed 30 and has to be even
+    ; upper bits are cleared keep addresses small enough to fit on screen
+    ; the lowest bit is cleared ensures result is even since characters occupy 2 bytes
+    ADD A, 0x0020      ; offset by 32 bytes (16 columns) go to 'second page'
+    OUT 8              ; set random address VIDADDR
+    IN 9               ; get address state
+    CMP A, 0           ; see if address is full
+    JNE mloop          ; if full get new address so we dont overwrite already existing object
+    MOVB AH, 65        ; set character index
+    MOVB AL, 192       ; set color index 
+    OUT 9              ; display object
+    DEC C              ; decrement the number of objects as we draw them
+    CMP C, 0           ; if all objects drawn return
+    JNZ mloop          ; if we have more objects loop
+    RET
+    
+
+; SAME FUNCTION FOR THE OTHER OBJECT
+but:
+	IN 10
+    AND A, 0x007F      ; limit A to 0–127
+    MOV B, A           ; store number of butterflys in B 
+    MOV [butcount], B
+bloop:
+    IN 10
+    AND A, 0x0F1E      ; get random position
+    ADD A, 0x0020      ; offset by 32 bytes = 16 columns → second page
+    OUT 8
+    IN 9
+    CMP A, 0
+    JNE bloop
+    MOVB AH, 66        ; write character 
+    MOVB AL, 171       ; color index 
+    OUT 9
+    DEC B
+    JNZ bloop
+	RET
+    
+snow:
+	IN 10
+    AND A, 0x007F
+    MOV C, A
+    MOV [snowcount], C
+snow_loop:
+    IN 10
+    AND A, 0x0F1E
+    ADD A, 0x0040       ; third page
+    OUT 8
+    IN 9
+    CMP A, 0
+    JNE snow_loop
+    MOVB AH, 67         ; ASCII for snowflake
+    MOVB AL, 55        ; color
+    OUT 9
+    DEC C
+    JNZ snow_loop
+    RET
+
+tre:
+	IN 10
+    AND A, 0x007F
+    MOV B, A
+    MOV [treecount], B
+tre_loop:
+    IN 10
+    AND A, 0x0F1E
+    ADD A, 0x0040       ; third page
+    OUT 8
+    IN 9
+    CMP A, 0
+    JNE tre_loop
+    MOVB AH, 68         ; ASCII for tree
+    MOVB AL, 52         ; color
+    OUT 9
+    DEC B
+    JNZ tre_loop
+    RET
+
+flow:
+    IN 10
+    AND A, 0x007F
+    MOV C, A
+    MOV [flowcount], C
+flow_loop:
+    IN 10
+    AND A, 0x0F1E
+    ADD A, 0x0060      ; fourth page
+    OUT 8
+    IN 9
+    CMP A, 0
+    JNE flow_loop
+    MOVB AH, 69        ; ASCII for flower
+    MOVB AL, 226
+    OUT 9
+    DEC C
+    JNZ flow_loop
+    RET
+
+su:
+    IN 10
+    AND A, 0x007F
+    MOV B, A
+    MOV [suncount], B
+su_loop:
+    IN 10
+    AND A, 0x0F1E
+    ADD A, 0x0060      ; fourth page
+    OUT 8
+    IN 9
+    CMP A, 0
+    JNE su_loop
+    MOVB AH, 70        ; ASCII for sun
+    MOVB AL, 248
+    OUT 9
+    DEC B
+    JNZ su_loop
+    RET
+
+       
+; FUNCTION TO PRINT STRING IN TEXT DISPLAY
+; In A we have the string, in D we have the display address    
+print:
+	MOVB BL, [A]       ; get current char
+    CMPB BL, 0         ; if 0
+    JE return          ; end
+    MOVB [D], BL       ; copy char to display cell
+    INC A              ; address of next char
+    INC D              ; address of next display cell
+    JMP print          ; loop until string is printed
+return:
+	RET
+
+; FUNCTION TO SEE WHAT IS THE CORRECT RESULT
+compare:
+    MOV C, [mushcount]  ; Load mushroom count into C
+
+    MOV A, [butcount]   ; Load butterfly count into A
+    CMP C, A            ; Compare mushcount (C) to butcount (A)
+    JA moremush         ; If mushcount > butcount set result to 1) MUSHROOMS 
+	
+    ; Else: butterfly is more or equal
+    MOVB [result1], 0x32     ; set result as 2) BUTTERFLYS
+	JMP done
+moremush:
+    MOVB [result1], 0x31     ; set result as 1) MUSHROOMS
+done:
+	MOVB AL, [result1]
+	MOVB [0x100F], AL        ; show the correct answer on thext display
+    RET
+    
+compare1:
+    MOV A, [snowcount]  ; Load snow count into A
+    MOV C, A            ; Save snowcount into C
+
+    MOV A, [treecount]   ; Load tree count into A
+    CMP C, A            ; Compare snowcount (C) to treecount (A)
+    JA moresnow         ; If snowcount > treecount set result to 1) SNOW 
+	
+    ; Else: butterfly is more or equal
+    MOVB [result2], 0x32     ; set result as 2) TREES
+	JMP donee
+moresnow:
+    MOVB [result2], 0x31     ; set result as 1) SNOW
+donee:
+	MOVB AL, [result2]
+	MOVB [0x100F], AL        ; show the correct answer on thext display
+    RET
+    
+compare2:
+    MOV A, [flowcount]
+    MOV C, A
+
+    MOV A, [suncount]
+    CMP C, A
+    JA moreflow
+
+    MOVB [result3], 0x32
+    JMP done2
+moreflow:
+    MOVB [result3], 0x31
+done2:
+    MOVB AL, [result3]
+    MOVB [0x100F], AL
+    RET
+
+
+; MAIN PROGRAM
+main:
+	MOV SP, 0x0FFF           ; initialize stack pointer
+	MOV A, 1                 ; Set up text mode
+    OUT 7                    ; through VIDMODE
+    
+    MOV A, 1                 ; enable keyboard interrupts
+    OUT 0                    ; through IRQMASK
+    STI                      ; enable global interrupts
+    
+    ; Print string on welcome page using function fun 
+    MOVB [color], 0x37       ; pass color index
+    MOV C, s                 ; pass string
+    MOV D, 0x0202            ; pointer to screen cells
+    CALL fun
+    
+    MOVB [color], 0x1F       ; pass color index
+    MOV C, s1                ; pass string
+    MOV D, 0x0302            ; pointer to screen cells
+    CALL fun
+    
+    MOVB [color], 0xBF       ; pass color index
+    MOV C, s2                ; pass string
+    MOV D, 0x0602            ; pointer to screen cells 
+    CALL fun
+    
+    MOVB [color], 0x37
+    MOV C, s3  
+    MOV D, 0x0C02 
+    CALL fun
+    
+    ; set the chars to new objects
+    CALL setchar
+    CALL setchar1
+    CALL setchar2
+    CALL setchar3
+    CALL setchar4
+    CALL setchar5
+
+    ; display the objects on screen
+ 	CALL mush
+    CALL but
+    
+   
+    ; Draw new level objects
+    CALL snow
+    CALL tre
+	
+    ; compare the result
+    CALL compare
+     
+    CALL flow
+    CALL su
+
+  
+    
+
+; display line 1    
+ORG 0x1000
+display1:
+
+; display line 2
+ORG 0x1010
+display2:
+    
+    
+    
+
+
